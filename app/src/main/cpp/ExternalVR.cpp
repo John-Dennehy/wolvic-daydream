@@ -240,6 +240,7 @@ mozilla::gfx::VRControllerType GetVRControllerTypeByDevice(device::DeviceType aT
     case device::HVR3DoF:
     case device::HVR6DoF:
     case device::VisionGlass:
+    case device::GoogleVR:
     case device::ViveFocus:
       result = mozilla::gfx::VRControllerType::HTCViveFocus;
       break;

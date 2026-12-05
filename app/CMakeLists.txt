@@ -65,6 +65,28 @@ target_sources(
         ${CMAKE_SOURCE_DIR}/src/visionglass/cpp/native-lib.cpp
         ${CMAKE_SOURCE_DIR}/src/visionglass/cpp/DeviceDelegateVisionGlass.cpp
 )
+elseif(GOOGLEVR)
+# The Google VR SDK headers and libgvr.so are extracted from the AAR at configure time.
+set(GVR_DIR ${CMAKE_BINARY_DIR}/gvr)
+if(NOT EXISTS ${GVR_DIR}/headers/vr/gvr/capi/include/gvr.h)
+    file(MAKE_DIRECTORY ${GVR_DIR})
+    execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${GVR_AAR}
+                    WORKING_DIRECTORY ${GVR_DIR}
+                    RESULT_VARIABLE GVR_EXTRACT_RESULT)
+    if(NOT GVR_EXTRACT_RESULT EQUAL 0)
+        message(FATAL_ERROR "Unable to extract ${GVR_AAR}")
+    endif()
+endif()
+add_library(gvr-lib SHARED IMPORTED)
+set_target_properties(gvr-lib PROPERTIES IMPORTED_LOCATION ${GVR_DIR}/jni/${ANDROID_ABI}/libgvr.so)
+target_sources(
+        native-lib
+        PUBLIC
+        ${CMAKE_SOURCE_DIR}/src/googlevr/cpp/native-lib.cpp
+        ${CMAKE_SOURCE_DIR}/src/googlevr/cpp/DeviceDelegateGoogleVR.cpp
+)
+target_include_directories(native-lib SYSTEM PRIVATE ${GVR_DIR}/headers)
+target_link_libraries(native-lib PRIVATE gvr-lib)
 elseif(HVR)
     target_sources(
             native-lib

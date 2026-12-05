@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GRADLE_TASK: ${{ inputs.task || 'assembleNoapiArm64GeckoGenericRelease' }}
+  GRADLE_TASK: ${{ inputs.task || 'assembleGooglevrArm64GeckoGenericRelease' }}
 
 jobs:
   build:

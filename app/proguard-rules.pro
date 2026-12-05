@@ -188,3 +188,10 @@
 -optimizations !code/simplification/arithmetic,!code/allocation/variable
 -keepattributes *
 -printconfiguration "build/outputs/mapping/configuration.txt"
+
+# Google VR (Daydream) SDK: talks to VrCore through reflection/AIDL proxies and JNI.
+-keep class com.google.vr.** { *; }
+-keep class com.google.android.apps.** { *; }
+-dontwarn com.google.vr.**
+-dontwarn com.google.android.apps.**
+-dontwarn com.google.protobuf.**

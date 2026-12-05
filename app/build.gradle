@@ -176,7 +176,7 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging = true
-            pickFirsts += ['**/libxul.so']
+            pickFirsts += ['**/libxul.so', '**/libgvr.so']
         }
         resources {
             // OTel 1.62 pulls jspecify, which collides with opentelemetry-exporter-common
@@ -356,6 +356,22 @@ android {
                     arguments "-DNOAPI=ON"
                 }
             }
+        }
+
+        googlevr {
+            dimension = "platform"
+            applicationIdSuffix = ".googlevr"
+            resValue "string", "app_name", "Wolvic Daydream"
+            // libgvr.so loads its implementation from VrCore, which needs the package visibility
+            // opt-in (<queries>) on Android 11+. Keep targetSdk at 29 as well.
+            targetSdk = 29
+            externalNativeBuild {
+                cmake {
+                    cppFlags " -DGOOGLEVR -DVRBROWSER_GOOGLEVR"
+                    arguments "-DGOOGLEVR=ON", "-DGVR_AAR=" + file("${project.rootDir}/third_party/gvr/sdk-base-1.200.0.aar").absolutePath
+                }
+            }
+            buildConfigField "Float", "DEFAULT_DENSITY", "1.0f"
         }
 
         visionglass {
@@ -732,6 +748,9 @@ dependencies {
     hvrImplementation libs.huawei.hms.location
     hvrImplementation libs.huawei.hms.mlcomputervoiceasr
     hvrImplementation libs.huawei.hms.push
+
+    // Google VR (Daydream) SDK. It is no longer on Maven, so a local copy of the AAR is used.
+    googlevrImplementation files("${project.rootDir}/third_party/gvr/sdk-base-1.200.0.aar")
 
     // Snapdragon Spaces
     spacesImplementation fileTree(dir: "${project.rootDir}/third_party/spaces", include: ['*.aar'])
