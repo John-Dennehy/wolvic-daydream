@@ -192,6 +192,11 @@
 # Google VR (Daydream) SDK: talks to VrCore through reflection/AIDL proxies and JNI.
 -keep class com.google.vr.** { *; }
 -keep class com.google.android.apps.** { *; }
+# GVR's bundled protobuf-lite reads message fields by name (reflection); R8 was
+# stripping unused ones (e.g. Vr$VREvent$SdkConfigurationParams.daydreamImageAlignmentEnabled_),
+# which crashed GvrLayout on start. com.google.vr.sdk.deps.av is GVR's repackaged GeneratedMessageLite.
+-keep class com.google.common.logging.** { *; }
+-keepclassmembers class * extends com.google.vr.sdk.deps.av { <fields>; }
 -dontwarn com.google.vr.**
 -dontwarn com.google.android.apps.**
 -dontwarn com.google.protobuf.**
