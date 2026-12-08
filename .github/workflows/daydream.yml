@@ -1,0 +1,72 @@
+name: Daydream
+
+on:
+  push:
+    branches: [claude/daydream]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Gradle task'
+        required: false
+        default: ''
+
+concurrency:
+  group: daydream
+  cancel-in-progress: true
+
+env:
+  GRADLE_TASK: ${{ inputs.task || 'assembleNoapiArm64GeckoGenericRelease' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk/25* /usr/local/lib/android/sdk/ndk/26* || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK packages
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" | tail -3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.DAYDREAM_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/daydream.p12"
+          echo "DAYDREAM_KEYSTORE=$RUNNER_TEMP/daydream.p12" >> "$GITHUB_ENV"
+
+      - name: Build ${{ env.GRADLE_TASK }}
+        env:
+          DAYDREAM_KEYSTORE_PASSWORD: ${{ secrets.DAYDREAM_KEYSTORE_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace "$GRADLE_TASK"
+
+      - name: Show APKs
+        run: find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: wolvic-${{ github.run_number }}
+          path: app/build/outputs/apk/**/*.apk
+          retention-days: 3

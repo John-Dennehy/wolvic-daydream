@@ -189,12 +189,27 @@ android {
         jvmTarget = '11'
     }
 
+    signingConfigs {
+        // Signing key comes from CI secrets (DAYDREAM_KEYSTORE / DAYDREAM_KEYSTORE_PASSWORD),
+        // so every CI APK installs over the previous one. Not kept in the repo.
+        daydream {
+            def ks = System.getenv("DAYDREAM_KEYSTORE")
+            if (ks) {
+                storeFile = file(ks)
+                storeType = "pkcs12"
+                storePassword = System.getenv("DAYDREAM_KEYSTORE_PASSWORD")
+                keyAlias = "daydream"
+                keyPassword = System.getenv("DAYDREAM_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig = getUseDebugSigningOnRelease() ? debug.signingConfig : release.signingConfig
+            signingConfig = getUseDebugSigningOnRelease() ? debug.signingConfig : signingConfigs.daydream
             buildConfigField 'String', 'OTEL_ENDPOINT', "\"${getOtelEndpoint()}\""
         }
         debug {
