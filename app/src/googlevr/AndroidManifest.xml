@@ -9,6 +9,10 @@
     <uses-feature android:name="android.software.vr.mode" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" tools:node="replace" />
 
+    <!-- Gecko takes a wake lock when video plays; without this permission the
+         call throws and crashes the Gecko thread (main manifest removes it). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="replace"/>
+
     <!-- Android 11+ package visibility: libgvr.so loads its implementation from VrCore. -->
     <queries>
         <package android:name="com.google.vr.vrcore" />
