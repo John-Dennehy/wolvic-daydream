@@ -193,10 +193,20 @@ struct DeviceDelegateGoogleVR::State {
   gvr_sizei GetRecommendedImmersiveModeSize() const {
     // GVR SDK states that the maximum effective render target size can be very large.
     // Most applications need to scale down to compensate.
-    // Half pixel sizes are used by scaling each dimension by sqrt(2)/2 ~= 7/10ths.
+    // The Snapdragon 835 throttles quickly in a headset (and drops frames, which shows as
+    // black flashes), so use 6/10ths of each dimension: about a third of the pixels.
     gvr_sizei result;
-    result.width = (7 * maxRenderSize.width) / 10;
-    result.height = (7 * maxRenderSize.height) / 10;
+    result.width = (6 * maxRenderSize.width) / 10;
+    result.height = (6 * maxRenderSize.height) / 10;
+    return result;
+  }
+
+  gvr_sizei GetBrowsingModeSize() const {
+    // 2D browsing renders with 2x MSAA: 8/10ths of each dimension keeps text sharp
+    // while cutting the GPU load by about a third.
+    gvr_sizei result;
+    result.width = (8 * maxRenderSize.width) / 10;
+    result.height = (8 * maxRenderSize.height) / 10;
     return result;
   }
 
@@ -224,7 +234,7 @@ struct DeviceDelegateGoogleVR::State {
       gvr_buffer_spec_set_color_format(spec, GVR_COLOR_FORMAT_RGBA_8888);
       gvr_buffer_spec_set_depth_stencil_format(spec, GVR_DEPTH_STENCIL_FORMAT_DEPTH_16);
     } else {
-      requestedSize = maxRenderSize;
+      requestedSize = GetBrowsingModeSize();
       gvr_buffer_spec_set_size(spec, requestedSize);
       gvr_buffer_spec_set_samples(spec, 2);
       gvr_buffer_spec_set_color_format(spec, GVR_COLOR_FORMAT_RGBA_8888);
@@ -645,7 +655,14 @@ DeviceDelegateGoogleVR::BindEye(const device::Eye aWhich) {
     return;
   }
   // Other passes (e.g. the immersive blitter) may have changed the bound framebuffer.
-  gvr_frame_bind_buffer(m.frame, 0);
+  // Rebind only when needed, and unbind first: binding a buffer GVR still considers
+  // bound makes it log "Previous buffer was not unbound" and take a slow path every frame.
+  GLint currentFramebuffer = 0;
+  VRB_GL_CHECK(glGetIntegerv(GL_FRAMEBUFFER_BINDING, &currentFramebuffer));
+  if (currentFramebuffer != gvr_frame_get_framebuffer_object(m.frame, 0)) {
+    gvr_frame_unbind(m.frame);
+    gvr_frame_bind_buffer(m.frame, 0);
+  }
   if (aWhich == device::Eye::Left) {
     SetUpViewportAndClear(m.frameBufferSize, m.leftViewport);
   } else if (aWhich == device::Eye::Right) {
