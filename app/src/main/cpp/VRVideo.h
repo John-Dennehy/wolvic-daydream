@@ -46,7 +46,7 @@ public:
   void SelectEye(device::Eye aEye);
   vrb::NodePtr GetRoot() const;
   void Exit();
-  void SetReorientTransform(const vrb::Matrix& transform);
+  void SetReorientTransform(const vrb::Matrix& aTransform, const vrb::Vector& aHeadPosition);
 protected:
   struct State;
   VRVideo(State& aState, vrb::CreationContextPtr& aContext);

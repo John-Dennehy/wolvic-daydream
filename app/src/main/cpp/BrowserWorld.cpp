@@ -1883,7 +1883,7 @@ BrowserWorld::TickWorld() {
     m.rootEnvironment->SetTransform(m.device->GetReorientTransform());
   }
   if (m.vrVideo) {
-    m.vrVideo->SetReorientTransform(m.device->GetReorientTransform());
+    m.vrVideo->SetReorientTransform(m.device->GetReorientTransform(), headPosition);
   }
 
   m.drawHandler = [=](device::Eye aEye) {

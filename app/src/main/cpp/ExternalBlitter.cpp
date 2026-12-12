@@ -71,6 +71,24 @@ const GLfloat sVerticies[] = {
     1.0f, -1.0f, 0.0f
 };
 
+void
+FillUVFromEyeRect(const crow::device::EyeRect& aRect, const crow::device::EyeRect& aFallback, GLfloat (&aOutUV)[8]) {
+  const crow::device::EyeRect& rect = (aRect.mWidth > 0.0f && aRect.mHeight > 0.0f) ? aRect : aFallback;
+  const GLfloat u0 = rect.mX;
+  const GLfloat u1 = rect.mX + rect.mWidth;
+  // Gecko EyeRect uses GL bottom-up y, while SurfaceTexture uses top-down v.
+  const GLfloat vTop = 1.0f - (rect.mY + rect.mHeight);
+  const GLfloat vBottom = 1.0f - rect.mY;
+  aOutUV[0] = u0;
+  aOutUV[1] = vTop;
+  aOutUV[2] = u0;
+  aOutUV[3] = vBottom;
+  aOutUV[4] = u1;
+  aOutUV[5] = vTop;
+  aOutUV[6] = u1;
+  aOutUV[7] = vBottom;
+}
+
 }
 
 namespace crow {
@@ -131,6 +149,8 @@ ExternalBlitter::StartFrame(const int32_t aSurfaceHandle, const device::EyeRect&
   m.surface->UpdateTexImage();
   m.eyes[device::EyeIndex(device::Eye::Left)] = aLeftEye;
   m.eyes[device::EyeIndex(device::Eye::Right)] = aRightEye;
+  FillUVFromEyeRect(aLeftEye, device::EyeRect(0.0f, 0.0f, 0.5f, 1.0f), m.leftUV);
+  FillUVFromEyeRect(aRightEye, device::EyeRect(0.5f, 0.0f, 0.5f, 1.0f), m.rightUV);
 }
 
 void
@@ -139,10 +159,15 @@ ExternalBlitter::Draw(const device::Eye aEye) {
     VRB_ERROR("ExternalBlitter::Draw FAILED!");
     return;
   }
-  const GLboolean enabled = glIsEnabled(GL_DEPTH_TEST);
-  if (enabled) {
+  const GLboolean depthEnabled = glIsEnabled(GL_DEPTH_TEST);
+  if (depthEnabled) {
     VRB_GL_CHECK(glDisable(GL_DEPTH_TEST));
   }
+  const GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+  if (blendEnabled) {
+    VRB_GL_CHECK(glDisable(GL_BLEND));
+  }
+  VRB_GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, 0));
   VRB_GL_CHECK(glUseProgram(m.program));
   VRB_GL_CHECK(glActiveTexture(GL_TEXTURE0));
   VRB_GL_CHECK(glBindTexture(GL_TEXTURE_EXTERNAL_OES, m.surface->GetTextureName()));
@@ -154,7 +179,12 @@ ExternalBlitter::Draw(const device::Eye aEye) {
   VRB_GL_CHECK(glVertexAttribPointer((GLuint)m.aUV, 2, GL_FLOAT, GL_FALSE, 0, data));
   VRB_GL_CHECK(glEnableVertexAttribArray((GLuint)m.aUV));
   VRB_GL_CHECK(glDrawArrays(GL_TRIANGLE_STRIP, 0, 4));
-  if (enabled) {
+  VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.aPosition));
+  VRB_GL_CHECK(glDisableVertexAttribArray((GLuint)m.aUV));
+  if (blendEnabled) {
+    VRB_GL_CHECK(glEnable(GL_BLEND));
+  }
+  if (depthEnabled) {
     VRB_GL_CHECK(glEnable(GL_DEPTH_TEST));
   }
 }
@@ -228,7 +258,7 @@ ExternalBlitter::ShutdownGL() {
     VRB_GL_CHECK(glDeleteShader(m.vertexShader));
     m.vertexShader = 0;
   }
-  if (m.vertexShader) {
+  if (m.fragmentShader) {
     VRB_GL_CHECK(glDeleteShader(m.fragmentShader));
     m.fragmentShader = 0;
   }

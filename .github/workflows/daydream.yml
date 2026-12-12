@@ -49,6 +49,28 @@ jobs:
         with:
           cache-read-only: false
 
+      - name: Run VideoProjection unit tests
+        run: ./gradlew --no-daemon testGooglevrArm64GeckoGenericDebugUnitTest --tests com.igalia.wolvic.VideoProjectionTest
+
+      - name: Cache donor Wolvic v1.10 APK
+        id: cache-donor
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/donor
+          key: wolvic-v1.10-3233503f
+
+      - name: Download donor Wolvic v1.10 APK
+        run: |
+          DONOR_DIR="${{ runner.temp }}/donor"
+          DONOR_APK="$DONOR_DIR/Wolvic-visionglass-arm64-gecko-generic-release.apk"
+          EXPECTED_SHA="3233503f41fa0e8b1acee84e4d0a783443ed2c7084183089072b6677b9e80edc"
+          mkdir -p "$DONOR_DIR"
+          if [ ! -f "$DONOR_APK" ] || ! echo "$EXPECTED_SHA  $DONOR_APK" | sha256sum -c -; then
+            curl -fsSL -o "$DONOR_APK" \
+              "https://github.com/Igalia/wolvic/releases/download/v1.10/Wolvic-visionglass-arm64-gecko-generic-release.apk"
+            echo "$EXPECTED_SHA  $DONOR_APK" | sha256sum -c -
+          fi
+
       - name: Signing key
         env:
           KS_B64: ${{ secrets.DAYDREAM_KEYSTORE_B64 }}
@@ -60,6 +82,36 @@ jobs:
         env:
           DAYDREAM_KEYSTORE_PASSWORD: ${{ secrets.DAYDREAM_KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon --stacktrace "$GRADLE_TASK"
+
+      - name: Transplant patched Gecko and re-sign APK
+        env:
+          DAYDREAM_KEYSTORE_PASSWORD: ${{ secrets.DAYDREAM_KEYSTORE_PASSWORD }}
+        run: |
+          APK_PATH="app/build/outputs/apk/googlevrArm64GeckoGeneric/release/Wolvic-googlevr-arm64-gecko-generic-release.apk"
+          if [ -f "$APK_PATH" ]; then
+            DONOR_APK="$RUNNER_TEMP/donor/Wolvic-visionglass-arm64-gecko-generic-release.apk"
+            TRANSPLANTED="$RUNNER_TEMP/transplanted.apk"
+            ALIGNED="$RUNNER_TEMP/aligned.apk"
+            python3 tools/transplant-gecko.py \
+              --donor "$DONOR_APK" \
+              --target "$APK_PATH" \
+              --output "$TRANSPLANTED" \
+              --donor-sha256 "3233503f41fa0e8b1acee84e4d0a783443ed2c7084183089072b6677b9e80edc"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -f -p 4 "$TRANSPLANTED" "$ALIGNED"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+              --ks "$DAYDREAM_KEYSTORE" \
+              --ks-type PKCS12 \
+              --ks-key-alias daydream \
+              --ks-pass env:DAYDREAM_KEYSTORE_PASSWORD \
+              --key-pass env:DAYDREAM_KEYSTORE_PASSWORD \
+              --out "$APK_PATH" \
+              "$ALIGNED"
+            rm -f "${APK_PATH}.idsig"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+            unzip -lv "$APK_PATH" assets/omni.ja | grep -q "Stored"
+          else
+            echo "Release APK not present for task $GRADLE_TASK; skipping transplant."
+          fi
 
       - name: Show APKs
         run: find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
