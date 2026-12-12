@@ -121,8 +121,8 @@ struct VRVideo::State {
         leftEye = createSphereProjection(false, device::EyeRect(0.0f, 0.0f, 1.0f, 1.0f));
         break;
       case VRVideoProjection::VIDEO_PROJECTION_360_STEREO:
-        leftEye = createSphereProjection(false, device::EyeRect(0.0f, 0.5f, 1.0f, 0.5f));
-        rightEye = createSphereProjection(false, device::EyeRect(0.0f, 0.0f, 1.0f, 0.5f));
+        leftEye = createSphereProjection(false, device::EyeRect(0.0f, 0.0f, 1.0f, 0.5f));
+        rightEye = createSphereProjection(false, device::EyeRect(0.0f, 0.5f, 1.0f, 0.5f));
         break;
       case VRVideoProjection::VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT:
         leftEye = createSphereProjection(false, device::EyeRect(0.0f, 0.0f, 0.5f, 1.0f));
@@ -136,8 +136,8 @@ struct VRVideo::State {
         rightEye = createSphereProjection(true, device::EyeRect(0.5f, 0.0f, 0.5f, 1.0f));
         break;
       case VRVideoProjection::VIDEO_PROJECTION_180_STEREO_TOP_BOTTOM:
-        leftEye = createSphereProjection(true, device::EyeRect(0.0f, 0.5f, 1.0f, 0.5f));
-        rightEye = createSphereProjection(true, device::EyeRect(0.0f, 0.0f, 1.0f, 0.5f));
+        leftEye = createSphereProjection(true, device::EyeRect(0.0f, 0.0f, 1.0f, 0.5f));
+        rightEye = createSphereProjection(true, device::EyeRect(0.0f, 0.5f, 1.0f, 0.5f));
         break;
     }
   }
@@ -463,8 +463,18 @@ VRVideo::Exit() {
 }
 
 void
-VRVideo::SetReorientTransform(const vrb::Matrix& transform) {
-  m.root->SetTransform(transform);
+VRVideo::SetReorientTransform(const vrb::Matrix& aTransform, const vrb::Vector& aHeadPosition) {
+  if (!m.layer &&
+      m.projection != VRVideoProjection::VIDEO_PROJECTION_3D_SIDE_BY_SIDE &&
+      m.projection != VRVideoProjection::VIDEO_PROJECTION_3D_TOP_BOTTOM) {
+    vrb::Matrix transform = aTransform;
+    transform.At(3, 0) = aHeadPosition.x();
+    transform.At(3, 1) = aHeadPosition.y();
+    transform.At(3, 2) = aHeadPosition.z();
+    m.root->SetTransform(transform);
+  } else {
+    m.root->SetTransform(aTransform);
+  }
 }
 
 VRVideoPtr

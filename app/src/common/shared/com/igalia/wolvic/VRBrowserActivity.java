@@ -1671,15 +1671,30 @@ public class VRBrowserActivity extends PlatformActivity implements WidgetManager
     }
 
     private void enqueueUpdateWidgetNativeCall(int handle, WidgetPlacement placement) {
-        mPendingNativeWidgetUpdates.put(handle, placement);
+        synchronized (mPendingNativeWidgetUpdates) {
+            mPendingNativeWidgetUpdates.put(handle, placement);
 
-        if (mNativeWidgetUpdatesTask == null || mNativeWidgetUpdatesTask.isDone()) {
-            mNativeWidgetUpdatesTask = mPendingNativeWidgetUpdatesExecutor.schedule(() -> {
-                for (Map.Entry<Integer, WidgetPlacement> entry : mPendingNativeWidgetUpdates.entrySet()) {
-                    queueRunnable(() -> updateWidgetNative(entry.getKey(), entry.getValue()));
-                }
-                mPendingNativeWidgetUpdates.clear();
-            }, UPDATE_NATIVE_WIDGETS_DELAY, TimeUnit.MILLISECONDS);
+            if (mNativeWidgetUpdatesTask == null || mNativeWidgetUpdatesTask.isDone()) {
+                mNativeWidgetUpdatesTask = mPendingNativeWidgetUpdatesExecutor.schedule(
+                        this::flushPendingNativeWidgetUpdates,
+                        UPDATE_NATIVE_WIDGETS_DELAY,
+                        TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    private void flushPendingNativeWidgetUpdates() {
+        synchronized (mPendingNativeWidgetUpdates) {
+            if (mNativeWidgetUpdatesTask != null) {
+                mNativeWidgetUpdatesTask.cancel(false);
+                mNativeWidgetUpdatesTask = null;
+            }
+            for (Map.Entry<Integer, WidgetPlacement> entry : mPendingNativeWidgetUpdates.entrySet()) {
+                final int handle = entry.getKey();
+                final WidgetPlacement placement = entry.getValue();
+                queueRunnable(() -> updateWidgetNative(handle, placement));
+            }
+            mPendingNativeWidgetUpdates.clear();
         }
     }
 
@@ -2012,6 +2027,7 @@ public class VRBrowserActivity extends PlatformActivity implements WidgetManager
             mSettings.setHeadLockEnabled(false);
             shouldRestoreHeadLockOnVRVideoExit = true;
         }
+        flushPendingNativeWidgetUpdates();
         queueRunnable(() -> showVRVideoNative(aWindowHandle, aVideoProjection));
     }
 

@@ -205,7 +205,12 @@ struct DeviceDelegateGoogleVR::State {
       return;
     }
     // Any outstanding frame belongs to the swap chain that is about to be destroyed.
-    frame = nullptr;
+    if (frame) {
+      if (swapChain && viewportList) {
+        gvr_frame_submit(&frame, viewportList, gvrHeadMatrix);
+      }
+      frame = nullptr;
+    }
     lastSubmitDiscarded = false;
     if (swapChain) {
       // gvr_swap_chain_destroy will set the pointer to null.
@@ -213,7 +218,7 @@ struct DeviceDelegateGoogleVR::State {
     }
     gvr_buffer_spec* spec = gvr_buffer_spec_create(gvr);
     if (renderMode == device::RenderMode::Immersive) {
-      requestedSize = immersiveSize;
+      requestedSize = (immersiveSize.width > 0 && immersiveSize.height > 0) ? immersiveSize : maxRenderSize;
       gvr_buffer_spec_set_size(spec, requestedSize);
       gvr_buffer_spec_set_samples(spec, 0);
       gvr_buffer_spec_set_color_format(spec, GVR_COLOR_FORMAT_RGBA_8888);
@@ -564,6 +569,7 @@ DeviceDelegateGoogleVR::StartFrame(const FramePrediction) {
     return;
   }
   if (m.renderMode == device::RenderMode::Immersive &&
+      !m.lastSubmitDiscarded &&
       (m.immersiveSize.width != m.requestedSize.width || m.immersiveSize.height != m.requestedSize.height)) {
     m.CreateSwapChain();
     if (!m.swapChain) {

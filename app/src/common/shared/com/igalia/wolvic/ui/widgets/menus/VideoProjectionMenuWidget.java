@@ -15,6 +15,7 @@ import com.igalia.wolvic.utils.ViewUtils;
 
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 public class VideoProjectionMenuWidget extends MenuWidget {
@@ -148,42 +149,148 @@ public class VideoProjectionMenuWidget extends MenuWidget {
         setSelectedItem(index);
     }
 
+    private static final float FULL_SBS_MIN_ASPECT = 2.6f;
+    private static final float FULL_TB_MAX_ASPECT = 1.2f;
+
+    private static final Pattern AUDIO_ONLY_CUE_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:3d|360|8d|binaural|spatial)[\\s_\\-]*(?:audio|sound)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPLICIT_180_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:vr180|180x180|fisheye180|180fisheye|mkx200|rf52|180[\\s_\\-]*(?:lr|tb|ou|sbs|3d|3dh|3dv|vr)|(?:lr|tb|ou|sbs|3d|3dh|3dv|vr)[\\s_\\-]*180)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_180_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])180(?:deg|°)?(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPLICIT_360_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:vr360|equirect(?:angular)?|360[\\s_\\-]*(?:lr|tb|ou|sbs|3d|stereo|vr)|(?:lr|tb|ou|sbs|3d|stereo|vr)[\\s_\\-]*360)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_360_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])360(?:deg|°)?(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SBS_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:h?f?sbs|3dh|side[\\s_\\-]*by[\\s_\\-]*side|left[\\s_\\-]*(?:to[\\s_\\-]*)?right|(?:180|360|3d|vr)[\\s_\\-]*lr|lr[\\s_\\-]*(?:180|360|3d|vr)|[_\\-]lr)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TB_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:[hf](?:tb|ou)|3dv|top[\\s_\\-]*(?:to[\\s_\\-]*)?bottom|over[\\s_\\-]*under|(?:180|360|3d|vr)[\\s_\\-]*(?:tb|ou|tab)|(?:tb|ou|tab)[\\s_\\-]*(?:180|360|3d|vr)|_(?:tb|ou))(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern STEREO_PATTERN = Pattern.compile(
+            "(?<![a-z0-9])(?:3d|stereo|stereoscopic|vr180|180x180|fisheye180|180fisheye|mkx200|rf52)(?![a-z0-9])",
+            Pattern.CASE_INSENSITIVE);
+
     public static @VideoProjectionFlags int getAutomaticProjection(String aURL, AtomicBoolean autoEnter) {
-        if (aURL == null) {
-            return VIDEO_PROJECTION_NONE;
-        }
+        return getAutomaticProjection(aURL, null, 0, 0, autoEnter);
+    }
 
-        Uri uri = Uri.parse(aURL);
-        if (uri == null || uri.isOpaque()) {
-            return VIDEO_PROJECTION_NONE;
-        }
+    public static @VideoProjectionFlags int getAutomaticProjection(
+            @Nullable String aURL,
+            @Nullable String aTitle,
+            int aVideoWidth,
+            int aVideoHeight,
+            AtomicBoolean autoEnter) {
+        autoEnter.set(false);
+        Uri uri = (aURL != null) ? Uri.parse(aURL) : null;
 
-        String projection = uri.getQueryParameter("mozVideoProjection");
-        if (projection == null) {
-            projection = uri.getQueryParameter("mozvideoprojection");
+        if (uri != null && !uri.isOpaque()) {
+            String projection = uri.getQueryParameter("mozVideoProjection");
             if (projection == null) {
+                projection = uri.getQueryParameter("mozvideoprojection");
+            }
+            if (projection != null) {
+                projection = projection.toLowerCase();
+                autoEnter.set(projection.endsWith("_auto"));
+
+                if (projection.startsWith("360lr")) {
+                    return VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT;
+                } else if (projection.startsWith("360tb") || projection.startsWith("360s")) {
+                    return VIDEO_PROJECTION_360_STEREO;
+                } else if (projection.startsWith("360")) {
+                    return VIDEO_PROJECTION_360;
+                } else if (projection.startsWith("180lr")) {
+                    return VIDEO_PROJECTION_180_STEREO_LEFT_RIGHT;
+                } else if (projection.startsWith("180tb")) {
+                    return VIDEO_PROJECTION_180_STEREO_TOP_BOTTOM;
+                } else if (projection.startsWith("180")) {
+                    return VIDEO_PROJECTION_180;
+                } else if (projection.startsWith("3dtb")) {
+                    return VIDEO_PROJECTION_3D_TOP_BOTTOM;
+                } else if (projection.startsWith("3d")) {
+                    return VIDEO_PROJECTION_3D_SIDE_BY_SIDE;
+                }
+                autoEnter.set(false);
                 return VIDEO_PROJECTION_NONE;
             }
         }
-        projection = projection.toLowerCase();
 
-        autoEnter.set(projection.endsWith("_auto"));
+        StringBuilder raw = new StringBuilder();
+        if (uri != null && !uri.isOpaque()) {
+            if (uri.getPath() != null) {
+                raw.append(uri.getPath()).append(' ');
+            }
+            if (uri.getQuery() != null) {
+                raw.append(uri.getQuery()).append(' ');
+            }
+            if (uri.getFragment() != null) {
+                raw.append(uri.getFragment()).append(' ');
+            }
+        } else if (aURL != null) {
+            raw.append(aURL).append(' ');
+        }
+        if (aTitle != null) {
+            raw.append(aTitle);
+        }
 
-        if (projection.startsWith("360lr")) {
-            return VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT;
-        } else if (projection.startsWith("360tb") || projection.startsWith("360s")) {
-            return VIDEO_PROJECTION_360_STEREO;
-        } else if (projection.startsWith("360")) {
-            return VIDEO_PROJECTION_360;
-        } else if (projection.startsWith("180lr")) {
-            return VIDEO_PROJECTION_180_STEREO_LEFT_RIGHT;
-        } else if (projection.startsWith("180tb")) {
-            return VIDEO_PROJECTION_180_STEREO_TOP_BOTTOM;
-        } else if (projection.startsWith("180")) {
+        String cleaned = AUDIO_ONLY_CUE_PATTERN.matcher(raw.toString()).replaceAll(" ");
+        boolean hasSBS = SBS_PATTERN.matcher(cleaned).find();
+        boolean hasTB = TB_PATTERN.matcher(cleaned).find();
+        boolean hasStereo = STEREO_PATTERN.matcher(cleaned).find();
+        boolean has180 = EXPLICIT_180_PATTERN.matcher(cleaned).find()
+                || ((hasSBS || hasTB || hasStereo) && BARE_180_PATTERN.matcher(cleaned).find());
+        boolean has360 = EXPLICIT_360_PATTERN.matcher(cleaned).find()
+                || ((hasSBS || hasTB || hasStereo) && BARE_360_PATTERN.matcher(cleaned).find());
+
+        float aspect = (aVideoWidth > 0 && aVideoHeight > 0)
+                ? (float) aVideoWidth / (float) aVideoHeight
+                : 0.0f;
+
+        if (has180) {
+            autoEnter.set(true);
+            if (hasSBS) {
+                return VIDEO_PROJECTION_180_STEREO_LEFT_RIGHT;
+            } else if (hasTB) {
+                return VIDEO_PROJECTION_180_STEREO_TOP_BOTTOM;
+            } else if (hasStereo) {
+                return (aspect > 0.0f && aspect <= FULL_TB_MAX_ASPECT)
+                        ? VIDEO_PROJECTION_180_STEREO_TOP_BOTTOM
+                        : VIDEO_PROJECTION_180_STEREO_LEFT_RIGHT;
+            }
             return VIDEO_PROJECTION_180;
-        } else if (projection.startsWith("3dtb")) {
+        }
+
+        if (has360) {
+            autoEnter.set(true);
+            if (hasSBS) {
+                return VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT;
+            } else if (hasTB) {
+                return VIDEO_PROJECTION_360_STEREO;
+            } else if (hasStereo) {
+                return (aspect > 0.0f && aspect <= FULL_TB_MAX_ASPECT)
+                        ? VIDEO_PROJECTION_360_STEREO
+                        : VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT;
+            }
+            return VIDEO_PROJECTION_360;
+        }
+
+        if (hasSBS) {
+            autoEnter.set(true);
+            return VIDEO_PROJECTION_3D_SIDE_BY_SIDE;
+        }
+
+        if (hasTB) {
+            autoEnter.set(true);
             return VIDEO_PROJECTION_3D_TOP_BOTTOM;
-        } else if (projection.startsWith("3d")) {
+        }
+
+        if (aspect >= FULL_SBS_MIN_ASPECT) {
             return VIDEO_PROJECTION_3D_SIDE_BY_SIDE;
         }
 

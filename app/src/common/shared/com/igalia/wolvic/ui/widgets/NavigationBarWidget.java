@@ -136,6 +136,9 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
     private float mSavedCylinderDensity = 0.0f;
     private Animation mAnimation;
     private ValueAnimator mMoveBarAnimator;
+    private Runnable mAutoEnterVRVideoRunnable;
+    private boolean mIsFullScreenMode = false;
+    private static final int MAX_GOOGLEVR_VIDEO_DIM = 4096;
 
     private class MoveTouchListener implements OnTouchListener {
         @Override
@@ -535,6 +538,8 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
 
         detachFromWindow();
         mAttachedWindow = null;
+        mIsFullScreenMode = false;
+        cancelPendingAutoEnterVRVideo();
 
         if (mSendTabDialog != null && !mSendTabDialog.isReleased()) {
             mSendTabDialog.releaseWidget();
@@ -584,6 +589,8 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
             mAttachedWindow.removeWindowListener(this);
         }
         mAttachedWindow = null;
+        mIsFullScreenMode = false;
+        cancelPendingAutoEnterVRVideo();
         if (mAwesomeBar != null && mAwesomeBar.isVisible()) {
             mAwesomeBar.hideNoAnim(UIWidget.REMOVE_WIDGET);
         }
@@ -627,6 +634,8 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
         mAttachedWindow.addWindowListener(this);
 
         mBeforeFullscreenPlacement = mWidgetPlacement;
+        mIsFullScreenMode = false;
+        cancelPendingAutoEnterVRVideo();
 
         requestFocusFromTouch();
 
@@ -667,26 +676,10 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
     public void onMediaFullScreen(@NonNull WMediaSession mediaSession, boolean aFullScreen) {
         if (aFullScreen) {
             // The content fullscreen event might have arrived before the media fullscreen event
-            if (!mAttachedWindow.isFullScreen())
+            if (!mIsFullScreenMode) {
                 enterFullScreenMode();
-
-            AtomicBoolean autoEnter = new AtomicBoolean(false);
-            if (getSession().getFullScreenVideo() == null) {
-                mAutoSelectedProjection = VIDEO_PROJECTION_NONE;
-                autoEnter.set(false);
-            } else {
-                mAutoSelectedProjection = VideoProjectionMenuWidget.getAutomaticProjection(getSession().getCurrentUri(), autoEnter);
             }
-
-            if (mAutoSelectedProjection != VIDEO_PROJECTION_NONE && autoEnter.get()) {
-                mViewModel.setAutoEnteredVRVideo(true);
-                postDelayed(() -> enterVRVideo(mAutoSelectedProjection), 300);
-            } else {
-                mViewModel.setAutoEnteredVRVideo(false);
-                if (mProjectionMenu != null) {
-                    mProjectionMenu.setSelectedProjection(mAutoSelectedProjection);
-                }
-            }
+            evaluateAutomaticProjection();
             mAttachedWindow.reCenterFrontWindow();
         } else {
             // This can be called by content's fullscreen event later but will be a noop.
@@ -700,10 +693,83 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
 
     @Override
     public void onContentFullScreen(@NonNull WindowWidget aWindow, boolean aFullScreen) {
-        if (aFullScreen)
+        if (aFullScreen) {
             enterFullScreenMode();
-        else
+            evaluateAutomaticProjection();
+        } else {
             exitFullScreenMode();
+            if (isInVRVideo()) {
+                exitVRVideo();
+            }
+        }
+    }
+
+    private void cancelPendingAutoEnterVRVideo() {
+        if (mAutoEnterVRVideoRunnable != null) {
+            removeCallbacks(mAutoEnterVRVideoRunnable);
+            mAutoEnterVRVideoRunnable = null;
+        }
+    }
+
+    private void evaluateAutomaticProjection() {
+        Session session = getSession();
+        if (session == null || isInVRVideo()) {
+            return;
+        }
+
+        Media media = session.getFullScreenVideo();
+        if (media == null) {
+            media = session.getActiveVideo();
+        }
+
+        int width = 0;
+        int height = 0;
+        String mediaTitle = null;
+        if (media != null) {
+            width = (int) media.getWidth();
+            height = (int) media.getHeight();
+            if (media.getMetaData() != null) {
+                mediaTitle = media.getMetaData().title;
+            }
+        }
+
+        String sessionTitle = session.getCurrentTitle();
+        String combinedTitle = (sessionTitle != null ? sessionTitle : "") +
+                (mediaTitle != null && !mediaTitle.equals(sessionTitle) ? " " + mediaTitle : "");
+
+        AtomicBoolean autoEnter = new AtomicBoolean(false);
+        mAutoSelectedProjection = VideoProjectionMenuWidget.getAutomaticProjection(
+                session.getCurrentUri(), combinedTitle, width, height, autoEnter);
+
+        cancelPendingAutoEnterVRVideo();
+        if (mAutoSelectedProjection != VIDEO_PROJECTION_NONE && autoEnter.get()) {
+            final int projection = mAutoSelectedProjection;
+            mViewModel.setAutoEnteredVRVideo(true);
+            mAutoEnterVRVideoRunnable = () -> {
+                mAutoEnterVRVideoRunnable = null;
+                if (mAttachedWindow != null && mIsFullScreenMode && !isInVRVideo()) {
+                    enterVRVideo(projection);
+                }
+            };
+            postDelayed(mAutoEnterVRVideoRunnable, 300);
+        } else {
+            mViewModel.setAutoEnteredVRVideo(false);
+            if (mProjectionMenu != null) {
+                mProjectionMenu.setSelectedProjection(mAutoSelectedProjection);
+            }
+        }
+    }
+
+    private int[] capVRVideoSize(int width, int height) {
+        if (DeviceType.getType() == DeviceType.GoogleVR && width > 0 && height > 0) {
+            int maxDim = Math.max(width, height);
+            if (maxDim > MAX_GOOGLEVR_VIDEO_DIM) {
+                float scale = (float) MAX_GOOGLEVR_VIDEO_DIM / (float) maxDim;
+                width = Math.max(2, Math.round(width * scale / 2.0f) * 2);
+                height = Math.max(2, Math.round(height * scale / 2.0f) * 2);
+            }
+        }
+        return new int[]{width, height};
     }
 
     public boolean isInVRVideo() {
@@ -723,7 +789,10 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
     }
 
     private void enterFullScreenMode() {
-        assert !mAttachedWindow.isFullScreen();
+        if (mIsFullScreenMode) {
+            return;
+        }
+        mIsFullScreenMode = true;
         hideMenu();
         hideAllNotifications();
 
@@ -739,6 +808,7 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
         mWidgetManager.pushBackHandler(mFullScreenBackHandler);
 
         AnimationHelper.fadeOut(mBinding.navigationBarNavigation.navigationBarContainer, 0, null);
+        AnimationHelper.fadeIn(mBinding.navigationBarFullscreen.fullScreenModeContainer, AnimationHelper.FADE_ANIMATION_DURATION, null);
 
         mTrayViewModel.setShouldBeVisible(false);
 
@@ -762,6 +832,7 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
                 }
             });
         }
+        mProjectionMenu.setSelectedProjection(VIDEO_PROJECTION_NONE);
         if (mBrightnessWidget == null) {
             mBrightnessWidget = new BrightnessMenuWidget(getContext());
             mBrightnessWidget.setParentWidget(this);
@@ -772,13 +843,18 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
     }
 
     private void exitFullScreenMode() {
+        cancelPendingAutoEnterVRVideo();
+        if (!mIsFullScreenMode) {
+            return;
+        }
+        mIsFullScreenMode = false;
         mWidgetPlacement = mBeforeFullscreenPlacement;
         updateWidget();
 
         hideMenu();
         hideAllNotifications();
 
-        if (mAttachedWindow == null || !mAttachedWindow.isFullScreen()) {
+        if (mAttachedWindow == null) {
             return;
         }
 
@@ -934,11 +1010,13 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
         final boolean resetBorder = aProjection == VideoProjectionMenuWidget.VIDEO_PROJECTION_360 ||
                 aProjection == VideoProjectionMenuWidget.VIDEO_PROJECTION_360_STEREO ||
                 aProjection == VideoProjectionMenuWidget.VIDEO_PROJECTION_360_STEREO_LEFT_RIGHT;
-        mAttachedWindow.enableVRVideoMode(mediaWidth, mediaHeight, resetBorder);
+        int[] capped = capVRVideoSize(mediaWidth, mediaHeight);
+        mAttachedWindow.enableVRVideoMode(capped[0], capped[1], resetBorder);
         // Handle video resize while in VR video playback
         if (mFullScreenMedia != null) {
             mFullScreenMedia.setResizeDelegate((width, height) -> {
-                mAttachedWindow.enableVRVideoMode(width, height, resetBorder);
+                int[] resized = capVRVideoSize(width, height);
+                mAttachedWindow.enableVRVideoMode(resized[0], resized[1], resetBorder);
             });
         }
 
@@ -967,6 +1045,7 @@ public class NavigationBarWidget extends UIWidget implements WSession.Navigation
     }
 
     private void exitVRVideo() {
+        cancelPendingAutoEnterVRVideo();
         if (!mViewModel.getIsInVRVideo().getValue().get()) {
             return;
         }
