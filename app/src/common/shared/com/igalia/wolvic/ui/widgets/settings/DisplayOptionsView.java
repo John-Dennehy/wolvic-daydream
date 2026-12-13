@@ -19,6 +19,7 @@ import com.igalia.wolvic.ui.views.settings.RadioGroupSetting;
 import com.igalia.wolvic.ui.views.settings.SwitchSetting;
 import com.igalia.wolvic.ui.widgets.WidgetManagerDelegate;
 import com.igalia.wolvic.ui.widgets.WidgetPlacement;
+import com.igalia.wolvic.utils.DeviceType;
 import com.igalia.wolvic.utils.UrlUtils;
 
 import java.util.Objects;
@@ -71,6 +72,14 @@ class DisplayOptionsView extends SettingsView {
         int msaaLevel = SettingsStore.getInstance(getContext()).getMSAALevel();
         mBinding.msaaRadio.setOnCheckedChangeListener(mMSSAChangeListener);
         setMSAAMode(mBinding.msaaRadio.getIdForValue(msaaLevel), false);
+
+        // Only the Daydream renderer lets the user pick the WebXR resolution.
+        if (DeviceType.isGoogleVRBuild()) {
+            mBinding.webxrResolutionRadio.setVisibility(View.VISIBLE);
+            int webxrResolution = SettingsStore.getInstance(getContext()).getWebXRResolution();
+            mBinding.webxrResolutionRadio.setOnCheckedChangeListener(mWebXRResolutionListener);
+            setWebXRResolution(mBinding.webxrResolutionRadio.getIdForValue(webxrResolution), false);
+        }
 
         List<String> windowSizePresets = new ArrayList<>();
         for (SettingsStore.WindowSizePreset preset : SettingsStore.WindowSizePreset.values()) {
@@ -177,6 +186,10 @@ class DisplayOptionsView extends SettingsView {
         setMSAAMode(checkedId, true);
     };
 
+    private RadioGroupSetting.OnCheckedChangeListener mWebXRResolutionListener = (radioGroup, checkedId, doApply) -> {
+        setWebXRResolution(checkedId, true);
+    };
+
     private RadioGroupSetting.OnCheckedChangeListener mWindowsSizeChangeListener = (radioGroup, checkedId, doApply) -> {
         setWindowsSizePreset(checkedId, true);
     };
@@ -267,6 +280,10 @@ class DisplayOptionsView extends SettingsView {
         if (!prevMSAA.equals(SettingsStore.MSAA_DEFAULT_LEVEL)) {
             setMSAAMode(mBinding.msaaRadio.getIdForValue(SettingsStore.MSAA_DEFAULT_LEVEL), true);
             restart = true;
+        }
+        if (DeviceType.isGoogleVRBuild() &&
+                !mBinding.webxrResolutionRadio.getValueForId(mBinding.webxrResolutionRadio.getCheckedRadioButtonId()).equals(SettingsStore.WEBXR_RESOLUTION_DEFAULT)) {
+            setWebXRResolution(mBinding.webxrResolutionRadio.getIdForValue(SettingsStore.WEBXR_RESOLUTION_DEFAULT), true);
         }
         if (!mBinding.tabsLocationRadio.getValueForId(mBinding.tabsLocationRadio.getCheckedRadioButtonId()).equals(SettingsStore.TABS_LOCATION_DEFAULT)) {
             setTabsLocation(mBinding.tabsLocationRadio.getIdForValue(SettingsStore.TABS_LOCATION_DEFAULT), true);
@@ -445,6 +462,18 @@ class DisplayOptionsView extends SettingsView {
         if (doApply) {
             SettingsStore.getInstance(getContext()).setMSAALevel((Integer)mBinding.msaaRadio.getValueForId(checkedId));
             showRestartDialog(() -> {setMSAAMode(previouslyCheckedMSAAId, true);});
+        }
+    }
+
+    private void setWebXRResolution(int checkedId, boolean doApply) {
+        mBinding.webxrResolutionRadio.setOnCheckedChangeListener(null);
+        mBinding.webxrResolutionRadio.setChecked(checkedId, doApply);
+        mBinding.webxrResolutionRadio.setOnCheckedChangeListener(mWebXRResolutionListener);
+
+        if (doApply) {
+            int percent = (Integer) mBinding.webxrResolutionRadio.getValueForId(checkedId);
+            SettingsStore.getInstance(getContext()).setWebXRResolution(percent);
+            mWidgetManager.setWebXRResolution(percent);
         }
     }
 

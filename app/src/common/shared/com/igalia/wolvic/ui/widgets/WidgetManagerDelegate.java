@@ -120,6 +120,7 @@ public interface WidgetManagerDelegate {
     void setCylinderDensity(float aDensity);
     void setCylinderDensityForce(float aDensity);
     void setCenterWindows(boolean isCenterWindows);
+    void setWebXRResolution(int aPercent);
     float getCylinderDensity();
     void addFocusChangeListener(@NonNull FocusChangeListener aListener);
     void removeFocusChangeListener(@NonNull FocusChangeListener aListener);

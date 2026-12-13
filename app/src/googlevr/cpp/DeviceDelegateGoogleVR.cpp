@@ -3,6 +3,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include <algorithm>
+
 #include "DeviceDelegateGoogleVR.h"
 #include "DeviceUtils.h"
 #include "ElbowModel.h"
@@ -30,6 +32,10 @@ const vrb::Vector kAverageHeight(0.0f, 1.7f, 0.0f);
 const int32_t kControllerIndex = 0;
 // 50ms into the future is what the GVR docs recommend for head pose prediction.
 const int64_t kHeadPredictionNanos = 50000000;
+// Daydream phones run the display at 60Hz in VR mode.
+const int64_t kFramePeriodNanos = 16666667;
+const int kDefaultImmersiveScalePercent = 60;
+const int kMinImmersiveScalePercent = 40;
 
 }
 
@@ -45,11 +51,17 @@ struct DeviceDelegateGoogleVR::State {
   gvr_buffer_viewport* leftViewport;
   gvr_buffer_viewport* rightViewport;
   gvr_mat4f gvrHeadMatrix;
+  // With one frame ahead prediction, the WebXR frame being shown was rendered with the
+  // pose from the previous StartFrame, so that is the pose GVR must reproject from.
+  gvr_mat4f prevGvrHeadMatrix;
+  DeviceDelegate::FramePrediction framePrediction;
   vrb::Matrix headMatrix;
   gvr_swap_chain* swapChain;
   gvr_frame* frame;
   gvr_sizei maxRenderSize;
   gvr_sizei immersiveSize;
+  // WebXR render size, as a percentage of each dimension of maxRenderSize. Set by the user.
+  int immersiveScalePercent;
   // The size requested for the current swap chain (GVR might allocate a different one).
   gvr_sizei requestedSize;
   gvr_sizei frameBufferSize;
@@ -95,9 +107,12 @@ struct DeviceDelegateGoogleVR::State {
       , reorientClient(nullptr)
   {
     gvrHeadMatrix = {};
+    prevGvrHeadMatrix = {};
+    framePrediction = DeviceDelegate::FramePrediction::NO_FRAME_AHEAD;
     headMatrix = vrb::Matrix::Identity();
     maxRenderSize = {0, 0};
     immersiveSize = {0, 0};
+    immersiveScalePercent = kDefaultImmersiveScalePercent;
     requestedSize = {0, 0};
     frameBufferSize = {0, 0};
   }
@@ -194,11 +209,26 @@ struct DeviceDelegateGoogleVR::State {
     // GVR SDK states that the maximum effective render target size can be very large.
     // Most applications need to scale down to compensate.
     // The Snapdragon 835 throttles quickly in a headset (and drops frames, which shows as
-    // black flashes), so use 6/10ths of each dimension: about a third of the pixels.
+    // black flashes), so the default is 60% of each dimension: about a third of the pixels.
+    // The user can raise it, up to the full size, in the display settings.
     gvr_sizei result;
-    result.width = (6 * maxRenderSize.width) / 10;
-    result.height = (6 * maxRenderSize.height) / 10;
+    // Keep the width even: it holds both eyes, and an odd width makes the swap chain get
+    // recreated as soon as Gecko reports its (per eye) texture size.
+    result.width = ((immersiveScalePercent * maxRenderSize.width) / 100) & ~1;
+    result.height = (immersiveScalePercent * maxRenderSize.height) / 100;
     return result;
+  }
+
+  // Makes the next WebXR session start at the recommended size. Gecko sizes its framebuffer
+  // from the eye resolution when a session starts, so this must not happen during a session.
+  void ResetImmersiveSize() {
+    if (!glInitialized || maxRenderSize.width <= 0 || maxRenderSize.height <= 0) {
+      return;
+    }
+    immersiveSize = GetRecommendedImmersiveModeSize();
+    if (immersiveDisplay) {
+      immersiveDisplay->SetEyeResolution(immersiveSize.width / 2, immersiveSize.height);
+    }
   }
 
   gvr_sizei GetBrowsingModeSize() const {
@@ -253,7 +283,10 @@ struct DeviceDelegateGoogleVR::State {
     frameBufferSize = gvr_swap_chain_get_buffer_size(swapChain, 0);
     VRB_LOG("GVR swap chain %dx%d", frameBufferSize.width, frameBufferSize.height);
 
-    if (immersiveDisplay) {
+    // WebXR pages size their framebuffer from the eye resolution. Only advertise the immersive
+    // swap chain size: the (larger, multisampled) browsing size would make Gecko render WebXR
+    // at that size if a session started while browsing.
+    if (immersiveDisplay && renderMode == device::RenderMode::Immersive) {
       immersiveDisplay->SetEyeResolution(frameBufferSize.width / 2, frameBufferSize.height);
     }
     CheckError("CreateSwapChain");
@@ -264,6 +297,10 @@ struct DeviceDelegateGoogleVR::State {
       return;
     }
     renderMode = aMode;
+    if (renderMode != device::RenderMode::Immersive) {
+      // The WebXR session has ended: pick up any resolution change for the next one.
+      ResetImmersiveSize();
+    }
     if (glInitialized) {
       CreateSwapChain();
     }
@@ -476,6 +513,20 @@ DeviceDelegateGoogleVR::SetImmersiveSize(const uint32_t aEyeWidth, const uint32_
   m.immersiveSize.height = (int32_t) targetHeight;
 }
 
+void
+DeviceDelegateGoogleVR::SetImmersiveResolutionScale(const int aPercent) {
+  const int percent = std::max(kMinImmersiveScalePercent, std::min(aPercent, 100));
+  if (percent == m.immersiveScalePercent) {
+    return;
+  }
+  m.immersiveScalePercent = percent;
+  VRB_LOG("WebXR resolution set to %d%% of the maximum", percent);
+  // During a WebXR session the change applies from the next session.
+  if (m.renderMode != device::RenderMode::Immersive) {
+    m.ResetImmersiveSize();
+  }
+}
+
 GestureDelegateConstPtr
 DeviceDelegateGoogleVR::GetGestureDelegate() {
   return nullptr;
@@ -571,8 +622,14 @@ DeviceDelegateGoogleVR::ProcessEvents() {
   // The controller is polled in StartFrame() once the head pose is known.
 }
 
+bool
+DeviceDelegateGoogleVR::SupportsFramePrediction(FramePrediction aPrediction) const {
+  // ONE_FRAME_AHEAD lets Gecko render the next WebXR frame while this one is being blitted.
+  return true;
+}
+
 void
-DeviceDelegateGoogleVR::StartFrame(const FramePrediction) {
+DeviceDelegateGoogleVR::StartFrame(const FramePrediction aPrediction) {
   mShouldRender = false;
   m.reorientClient = mReorientClient;
   if (!m.gvr || !m.glInitialized || !m.swapChain) {
@@ -587,9 +644,15 @@ DeviceDelegateGoogleVR::StartFrame(const FramePrediction) {
     }
   }
 
-  // Head pose, predicted for the time when this frame will be displayed.
+  // Head pose, predicted for the time when this frame will be displayed. With one frame ahead
+  // prediction the pose is used for the next WebXR frame, which is shown one frame later.
+  m.framePrediction = aPrediction;
+  m.prevGvrHeadMatrix = m.gvrHeadMatrix;
   gvr_clock_time_point when = gvr_get_time_point_now();
   when.monotonic_system_time_nanos += kHeadPredictionNanos;
+  if (aPrediction == FramePrediction::ONE_FRAME_AHEAD) {
+    when.monotonic_system_time_nanos += kFramePeriodNanos;
+  }
   m.gvrHeadMatrix = gvr_get_head_space_from_start_space_transform(m.gvr, when);
   if (!m.sixDofHead) {
     m.gvrHeadMatrix = gvr_apply_neck_model(m.gvr, m.gvrHeadMatrix, 1.0f);
@@ -678,6 +741,16 @@ DeviceDelegateGoogleVR::EndFrame(const FrameEndMode aMode) {
   if (!m.frame) {
     return;
   }
+  // The depth buffer is never read after the frame: tell the (tiled) GPU not to write it
+  // back to memory.
+  if (aMode != FrameEndMode::DISCARD) {
+    GLint currentFramebuffer = 0;
+    VRB_GL_CHECK(glGetIntegerv(GL_FRAMEBUFFER_BINDING, &currentFramebuffer));
+    if (currentFramebuffer == gvr_frame_get_framebuffer_object(m.frame, 0)) {
+      const GLenum depthAttachment = GL_DEPTH_ATTACHMENT;
+      VRB_GL_CHECK(glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depthAttachment));
+    }
+  }
   gvr_frame_unbind(m.frame);
   if (aMode == FrameEndMode::DISCARD) {
     // The frame stays acquired and it is reused by the next StartFrame.
@@ -686,7 +759,9 @@ DeviceDelegateGoogleVR::EndFrame(const FrameEndMode aMode) {
   }
   m.lastSubmitDiscarded = false;
   // gvr_frame_submit takes ownership of the frame and nulls the pointer.
-  gvr_frame_submit(&m.frame, m.viewportList, m.gvrHeadMatrix);
+  const bool frameAhead = m.renderMode == device::RenderMode::Immersive &&
+                          m.framePrediction == FramePrediction::ONE_FRAME_AHEAD;
+  gvr_frame_submit(&m.frame, m.viewportList, frameAhead ? m.prevGvrHeadMatrix : m.gvrHeadMatrix);
   m.frame = nullptr;
   m.CheckError("EndFrame");
 }

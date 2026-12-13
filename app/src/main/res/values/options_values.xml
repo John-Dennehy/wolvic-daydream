@@ -85,6 +85,19 @@
         <item>2</item>
     </integer-array>
 
+    <!-- WebXR Resolution Options (percent of the maximum render size) -->
+    <string-array name="display_options_webxr_resolution" translatable="false">
+        <item>@string/display_options_webxr_resolution_standard</item>
+        <item>@string/display_options_webxr_resolution_high</item>
+        <item>@string/display_options_webxr_resolution_full</item>
+    </string-array>
+
+    <integer-array name="display_options_webxr_resolution_values" translatable="false">
+        <item>60</item>
+        <item>80</item>
+        <item>100</item>
+    </integer-array>
+
     <!-- Tabs Location Options -->
     <string-array name="display_options_tabs_location" translatable="false">
         <item>@string/display_options_tabs_location_tray</item>

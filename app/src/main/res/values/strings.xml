@@ -719,6 +719,18 @@
     <!-- This string is used to label the MSAA radio button that enables two times MSAA in Immersive Mode. -->
     <string name="developer_options_msaa_4">4x</string>
 
+    <!-- This string labels the radio buttons that set the render resolution of WebXR (immersive) pages. -->
+    <string name="display_options_webxr_resolution">WebXR Resolution</string>
+
+    <!-- WebXR resolution option: the default, which keeps the phone cooler. -->
+    <string name="display_options_webxr_resolution_standard">Standard (60%)</string>
+
+    <!-- WebXR resolution option between the default and the full resolution. -->
+    <string name="display_options_webxr_resolution_high">High (80%)</string>
+
+    <!-- WebXR resolution option: the full resolution the headset supports. -->
+    <string name="display_options_webxr_resolution_full">Full (100%)</string>
+
     <!-- This string is used to label the description of radio buttons for setting the default size of windows. -->
     <string name="settings_window_size">Default Window Size</string>
 

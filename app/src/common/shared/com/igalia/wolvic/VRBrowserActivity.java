@@ -358,6 +358,7 @@ public class VRBrowserActivity extends PlatformActivity implements WidgetManager
         });
         final String tempPath = getCacheDir().getAbsolutePath();
         queueRunnable(() -> setTemporaryFilePath(tempPath));
+        setWebXRResolution(SettingsStore.getInstance(this).getWebXRResolution());
 
         initializeWidgets();
 
@@ -2083,6 +2084,11 @@ public class VRBrowserActivity extends PlatformActivity implements WidgetManager
     }
 
     @Override
+    public void setWebXRResolution(final int aPercent) {
+        queueRunnable(() -> setImmersiveResolutionScaleNative(aPercent));
+    }
+
+    @Override
     public void setCylinderDensityForce(final float aDensity) {
         mCurrentCylinderDensity = aDensity;
         queueRunnable(() -> setCylinderDensityNative(aDensity));
@@ -2327,6 +2333,7 @@ public class VRBrowserActivity extends PlatformActivity implements WidgetManager
     private native void deleteCallbackNative(long aCallback);
     private native void setCylinderDensityNative(float aDensity);
     private native void setCPULevelNative(@CPULevelFlags int aCPULevel);
+    private native void setImmersiveResolutionScaleNative(int aPercent);
     private native void setWebXRIntersitialStateNative(@WebXRInterstitialState int aState);
     private native void setIsServo(boolean aIsServo);
     private native void setPointerModeNative(@PointerMode int aMode);

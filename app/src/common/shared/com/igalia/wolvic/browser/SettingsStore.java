@@ -161,6 +161,7 @@ public class SettingsStore {
     public final static int POINTER_COLOR_DEFAULT_DEFAULT = Color.parseColor("#FFFFFF");
     public final static String ENV_DEFAULT = "cyberpunk";
     public final static int MSAA_DEFAULT_LEVEL = 1;
+    public final static int WEBXR_RESOLUTION_DEFAULT = 60;
     public final static boolean AUDIO_ENABLED = BuildConfig.FLAVOR_backend.equals("chromium");
     public final static boolean LATIN_AUTO_COMPLETE_ENABLED = false;
     public final static boolean WINDOW_MOVEMENT_DEFAULT = false;
@@ -704,6 +705,17 @@ public class SettingsStore {
     public void setMSAALevel(int level) {
         SharedPreferences.Editor editor = mPrefs.edit();
         editor.putInt(mContext.getString(R.string.settings_key_msaa), level);
+        editor.apply();
+    }
+
+    /** WebXR render size, as a percentage of the maximum the device supports. */
+    public int getWebXRResolution() {
+        return mPrefs.getInt(mContext.getString(R.string.settings_key_webxr_resolution), WEBXR_RESOLUTION_DEFAULT);
+    }
+
+    public void setWebXRResolution(int percent) {
+        SharedPreferences.Editor editor = mPrefs.edit();
+        editor.putInt(mContext.getString(R.string.settings_key_webxr_resolution), percent);
         editor.apply();
     }
 

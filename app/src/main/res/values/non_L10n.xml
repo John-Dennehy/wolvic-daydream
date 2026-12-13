@@ -35,6 +35,7 @@
     <string name="settings_key_pointer_color" translatable="false">settings_pointer_color</string>
     <string name="settings_key_scroll_direction" translatable="false">settings_scroll_direction</string>
     <string name="settings_key_msaa" translatable="false">settings_gfx_msaa_v3</string>
+    <string name="settings_key_webxr_resolution" translatable="false">settings_webxr_resolution</string>
     <string name="settings_key_audio" translatable="false">settings_audio</string>
     <string name="settings_key_voice_search_service" translatable="false">settings_voice_search_service</string>
     <string name="settings_key_voice_search_language" translatable="false">settings_voice_search_language</string>

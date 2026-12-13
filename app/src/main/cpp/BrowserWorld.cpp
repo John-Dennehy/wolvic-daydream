@@ -1824,6 +1824,13 @@ BrowserWorld::SetCPULevel(const device::CPULevel aLevel) {
 }
 
 void
+BrowserWorld::SetImmersiveResolutionScale(const int aPercent) {
+  if (m.device) {
+    m.device->SetImmersiveResolutionScale(aPercent);
+  }
+}
+
+void
 BrowserWorld::SetWebXRInterstitalState(const WebXRInterstialState aState) {
   m.webXRInterstialState = aState;
 }
@@ -2312,6 +2319,11 @@ JNI_METHOD(void, deleteCallbackNative)
     auto func = reinterpret_cast<std::function<void()> *>((uintptr_t)aCallback);
     delete func;
   }
+}
+
+JNI_METHOD(void, setImmersiveResolutionScaleNative)
+(JNIEnv*, jobject, jint aPercent) {
+  crow::BrowserWorld::Instance().SetImmersiveResolutionScale(aPercent);
 }
 
 JNI_METHOD(void, setCPULevelNative)

@@ -149,6 +149,15 @@
                     app:options="@array/developer_options_msaa"
                     app:values="@array/developer_options_msaa_mode_values" />
 
+                <com.igalia.wolvic.ui.views.settings.RadioGroupSetting
+                    android:id="@+id/webxr_resolution_radio"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    app:description="@string/display_options_webxr_resolution"
+                    app:options="@array/display_options_webxr_resolution"
+                    app:values="@array/display_options_webxr_resolution_values" />
+
             </LinearLayout>
         </com.igalia.wolvic.ui.views.CustomScrollView>
 
