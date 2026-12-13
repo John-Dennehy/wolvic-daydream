@@ -74,6 +74,8 @@ public:
   virtual void SetImmersiveXRSessionType(const ImmersiveXRSessionType aSessionType) { mImmersiveXrSessionType = aSessionType; }
   virtual void RegisterImmersiveDisplay(ImmersiveDisplayPtr aDisplay) = 0;
   virtual void SetImmersiveSize(const uint32_t aEyeWidth, const uint32_t aEyeHeight) {};
+  // WebXR render size as a percentage of the device's maximum. Only some devices support it.
+  virtual void SetImmersiveResolutionScale(const int aPercent) {};
   virtual GestureDelegateConstPtr GetGestureDelegate() = 0;
   virtual vrb::CameraPtr GetCamera(const device::Eye aWhich) = 0;
   virtual const vrb::Matrix& GetHeadTransform() const = 0;

@@ -26,6 +26,7 @@ public:
   device::RenderMode GetRenderMode() override;
   void RegisterImmersiveDisplay(ImmersiveDisplayPtr aDisplay) override;
   void SetImmersiveSize(const uint32_t aEyeWidth, const uint32_t aEyeHeight) override;
+  void SetImmersiveResolutionScale(const int aPercent) override;
   GestureDelegateConstPtr GetGestureDelegate() override;
   vrb::CameraPtr GetCamera(const device::Eye aWhich) override;
   const vrb::Matrix& GetHeadTransform() const override;

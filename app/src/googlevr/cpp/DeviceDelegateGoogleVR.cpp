@@ -3,6 +3,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#include <algorithm>
+
 #include "DeviceDelegateGoogleVR.h"
 #include "DeviceUtils.h"
 #include "ElbowModel.h"
@@ -32,6 +34,8 @@ const int32_t kControllerIndex = 0;
 const int64_t kHeadPredictionNanos = 50000000;
 // Daydream phones run the display at 60Hz in VR mode.
 const int64_t kFramePeriodNanos = 16666667;
+const int kDefaultImmersiveScalePercent = 60;
+const int kMinImmersiveScalePercent = 40;
 
 }
 
@@ -56,6 +60,8 @@ struct DeviceDelegateGoogleVR::State {
   gvr_frame* frame;
   gvr_sizei maxRenderSize;
   gvr_sizei immersiveSize;
+  // WebXR render size, as a percentage of each dimension of maxRenderSize. Set by the user.
+  int immersiveScalePercent;
   // The size requested for the current swap chain (GVR might allocate a different one).
   gvr_sizei requestedSize;
   gvr_sizei frameBufferSize;
@@ -106,6 +112,7 @@ struct DeviceDelegateGoogleVR::State {
     headMatrix = vrb::Matrix::Identity();
     maxRenderSize = {0, 0};
     immersiveSize = {0, 0};
+    immersiveScalePercent = kDefaultImmersiveScalePercent;
     requestedSize = {0, 0};
     frameBufferSize = {0, 0};
   }
@@ -202,13 +209,26 @@ struct DeviceDelegateGoogleVR::State {
     // GVR SDK states that the maximum effective render target size can be very large.
     // Most applications need to scale down to compensate.
     // The Snapdragon 835 throttles quickly in a headset (and drops frames, which shows as
-    // black flashes), so use 6/10ths of each dimension: about a third of the pixels.
+    // black flashes), so the default is 60% of each dimension: about a third of the pixels.
+    // The user can raise it, up to the full size, in the display settings.
     gvr_sizei result;
     // Keep the width even: it holds both eyes, and an odd width makes the swap chain get
     // recreated as soon as Gecko reports its (per eye) texture size.
-    result.width = ((6 * maxRenderSize.width) / 10) & ~1;
-    result.height = (6 * maxRenderSize.height) / 10;
+    result.width = ((immersiveScalePercent * maxRenderSize.width) / 100) & ~1;
+    result.height = (immersiveScalePercent * maxRenderSize.height) / 100;
     return result;
+  }
+
+  // Makes the next WebXR session start at the recommended size. Gecko sizes its framebuffer
+  // from the eye resolution when a session starts, so this must not happen during a session.
+  void ResetImmersiveSize() {
+    if (!glInitialized || maxRenderSize.width <= 0 || maxRenderSize.height <= 0) {
+      return;
+    }
+    immersiveSize = GetRecommendedImmersiveModeSize();
+    if (immersiveDisplay) {
+      immersiveDisplay->SetEyeResolution(immersiveSize.width / 2, immersiveSize.height);
+    }
   }
 
   gvr_sizei GetBrowsingModeSize() const {
@@ -277,6 +297,10 @@ struct DeviceDelegateGoogleVR::State {
       return;
     }
     renderMode = aMode;
+    if (renderMode != device::RenderMode::Immersive) {
+      // The WebXR session has ended: pick up any resolution change for the next one.
+      ResetImmersiveSize();
+    }
     if (glInitialized) {
       CreateSwapChain();
     }
@@ -487,6 +511,20 @@ DeviceDelegateGoogleVR::SetImmersiveSize(const uint32_t aEyeWidth, const uint32_
   // The swap chain is recreated in the next StartFrame call.
   m.immersiveSize.width = (int32_t) targetWidth;
   m.immersiveSize.height = (int32_t) targetHeight;
+}
+
+void
+DeviceDelegateGoogleVR::SetImmersiveResolutionScale(const int aPercent) {
+  const int percent = std::max(kMinImmersiveScalePercent, std::min(aPercent, 100));
+  if (percent == m.immersiveScalePercent) {
+    return;
+  }
+  m.immersiveScalePercent = percent;
+  VRB_LOG("WebXR resolution set to %d%% of the maximum", percent);
+  // During a WebXR session the change applies from the next session.
+  if (m.renderMode != device::RenderMode::Immersive) {
+    m.ResetImmersiveSize();
+  }
 }
 
 GestureDelegateConstPtr

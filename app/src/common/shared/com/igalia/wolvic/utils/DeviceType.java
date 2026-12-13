@@ -130,6 +130,10 @@ public class DeviceType {
         return BuildConfig.FLAVOR_platform.toLowerCase().contains("picoxr");
     }
 
+    public static boolean isGoogleVRBuild() {
+        return BuildConfig.FLAVOR_platform.toLowerCase().contains("googlevr");
+    }
+
     public static boolean isLynx() {
         return BuildConfig.FLAVOR_platform.toLowerCase().contains("lynx");
     }

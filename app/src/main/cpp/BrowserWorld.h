@@ -78,6 +78,7 @@ public:
   void SetWebXRInterstitalState(const WebXRInterstialState aState);
   void SetIsServo(const bool aIsServo);
   void SetCPULevel(const device::CPULevel aLevel);
+  void SetImmersiveResolutionScale(const int aPercent);
   void SetPointerMode(crow::DeviceDelegate::PointerMode);
   void SetHandTrackingEnabled(bool);
   JNIEnv* GetJNIEnv() const;
