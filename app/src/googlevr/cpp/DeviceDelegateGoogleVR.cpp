@@ -30,6 +30,8 @@ const vrb::Vector kAverageHeight(0.0f, 1.7f, 0.0f);
 const int32_t kControllerIndex = 0;
 // 50ms into the future is what the GVR docs recommend for head pose prediction.
 const int64_t kHeadPredictionNanos = 50000000;
+// Daydream phones run the display at 60Hz in VR mode.
+const int64_t kFramePeriodNanos = 16666667;
 
 }
 
@@ -45,6 +47,10 @@ struct DeviceDelegateGoogleVR::State {
   gvr_buffer_viewport* leftViewport;
   gvr_buffer_viewport* rightViewport;
   gvr_mat4f gvrHeadMatrix;
+  // With one frame ahead prediction, the WebXR frame being shown was rendered with the
+  // pose from the previous StartFrame, so that is the pose GVR must reproject from.
+  gvr_mat4f prevGvrHeadMatrix;
+  DeviceDelegate::FramePrediction framePrediction;
   vrb::Matrix headMatrix;
   gvr_swap_chain* swapChain;
   gvr_frame* frame;
@@ -95,6 +101,8 @@ struct DeviceDelegateGoogleVR::State {
       , reorientClient(nullptr)
   {
     gvrHeadMatrix = {};
+    prevGvrHeadMatrix = {};
+    framePrediction = DeviceDelegate::FramePrediction::NO_FRAME_AHEAD;
     headMatrix = vrb::Matrix::Identity();
     maxRenderSize = {0, 0};
     immersiveSize = {0, 0};
@@ -196,7 +204,9 @@ struct DeviceDelegateGoogleVR::State {
     // The Snapdragon 835 throttles quickly in a headset (and drops frames, which shows as
     // black flashes), so use 6/10ths of each dimension: about a third of the pixels.
     gvr_sizei result;
-    result.width = (6 * maxRenderSize.width) / 10;
+    // Keep the width even: it holds both eyes, and an odd width makes the swap chain get
+    // recreated as soon as Gecko reports its (per eye) texture size.
+    result.width = ((6 * maxRenderSize.width) / 10) & ~1;
     result.height = (6 * maxRenderSize.height) / 10;
     return result;
   }
@@ -253,7 +263,10 @@ struct DeviceDelegateGoogleVR::State {
     frameBufferSize = gvr_swap_chain_get_buffer_size(swapChain, 0);
     VRB_LOG("GVR swap chain %dx%d", frameBufferSize.width, frameBufferSize.height);
 
-    if (immersiveDisplay) {
+    // WebXR pages size their framebuffer from the eye resolution. Only advertise the immersive
+    // swap chain size: the (larger, multisampled) browsing size would make Gecko render WebXR
+    // at that size if a session started while browsing.
+    if (immersiveDisplay && renderMode == device::RenderMode::Immersive) {
       immersiveDisplay->SetEyeResolution(frameBufferSize.width / 2, frameBufferSize.height);
     }
     CheckError("CreateSwapChain");
@@ -571,8 +584,14 @@ DeviceDelegateGoogleVR::ProcessEvents() {
   // The controller is polled in StartFrame() once the head pose is known.
 }
 
+bool
+DeviceDelegateGoogleVR::SupportsFramePrediction(FramePrediction aPrediction) const {
+  // ONE_FRAME_AHEAD lets Gecko render the next WebXR frame while this one is being blitted.
+  return true;
+}
+
 void
-DeviceDelegateGoogleVR::StartFrame(const FramePrediction) {
+DeviceDelegateGoogleVR::StartFrame(const FramePrediction aPrediction) {
   mShouldRender = false;
   m.reorientClient = mReorientClient;
   if (!m.gvr || !m.glInitialized || !m.swapChain) {
@@ -587,9 +606,15 @@ DeviceDelegateGoogleVR::StartFrame(const FramePrediction) {
     }
   }
 
-  // Head pose, predicted for the time when this frame will be displayed.
+  // Head pose, predicted for the time when this frame will be displayed. With one frame ahead
+  // prediction the pose is used for the next WebXR frame, which is shown one frame later.
+  m.framePrediction = aPrediction;
+  m.prevGvrHeadMatrix = m.gvrHeadMatrix;
   gvr_clock_time_point when = gvr_get_time_point_now();
   when.monotonic_system_time_nanos += kHeadPredictionNanos;
+  if (aPrediction == FramePrediction::ONE_FRAME_AHEAD) {
+    when.monotonic_system_time_nanos += kFramePeriodNanos;
+  }
   m.gvrHeadMatrix = gvr_get_head_space_from_start_space_transform(m.gvr, when);
   if (!m.sixDofHead) {
     m.gvrHeadMatrix = gvr_apply_neck_model(m.gvr, m.gvrHeadMatrix, 1.0f);
@@ -678,6 +703,16 @@ DeviceDelegateGoogleVR::EndFrame(const FrameEndMode aMode) {
   if (!m.frame) {
     return;
   }
+  // The depth buffer is never read after the frame: tell the (tiled) GPU not to write it
+  // back to memory.
+  if (aMode != FrameEndMode::DISCARD) {
+    GLint currentFramebuffer = 0;
+    VRB_GL_CHECK(glGetIntegerv(GL_FRAMEBUFFER_BINDING, &currentFramebuffer));
+    if (currentFramebuffer == gvr_frame_get_framebuffer_object(m.frame, 0)) {
+      const GLenum depthAttachment = GL_DEPTH_ATTACHMENT;
+      VRB_GL_CHECK(glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depthAttachment));
+    }
+  }
   gvr_frame_unbind(m.frame);
   if (aMode == FrameEndMode::DISCARD) {
     // The frame stays acquired and it is reused by the next StartFrame.
@@ -686,7 +721,9 @@ DeviceDelegateGoogleVR::EndFrame(const FrameEndMode aMode) {
   }
   m.lastSubmitDiscarded = false;
   // gvr_frame_submit takes ownership of the frame and nulls the pointer.
-  gvr_frame_submit(&m.frame, m.viewportList, m.gvrHeadMatrix);
+  const bool frameAhead = m.renderMode == device::RenderMode::Immersive &&
+                          m.framePrediction == FramePrediction::ONE_FRAME_AHEAD;
+  gvr_frame_submit(&m.frame, m.viewportList, frameAhead ? m.prevGvrHeadMatrix : m.gvrHeadMatrix);
   m.frame = nullptr;
   m.CheckError("EndFrame");
 }
